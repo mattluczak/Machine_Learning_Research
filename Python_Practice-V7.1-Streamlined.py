@@ -23,7 +23,7 @@ from xgboost import XGBRegressor
 
 # Synthetic dataset and evaluation settings
 n_samples = 500                    # Observations in each fixed synthetic feature matrix.
-n_features = 10                    # Total predictors, including irrelevant ones (>= 6).
+n_features = 30                    # Total predictors, including irrelevant ones (>= 6).
 test_fraction = 0.25               # Fraction of observations held out for R² and SHAP.
 feature_mean = 0.0                 # Mean of continuous predictors before rho transformation.
 feature_std = 1.0                  # SD of continuous predictors before rho transformation.
@@ -103,7 +103,7 @@ graph_dpi = 300
 show_graphs = False
 
 # Execution toggles
-RUN_SMOKE_TEST_ONLY = True        # True: one model, one dataset, one replicate, both sweeps.
+RUN_SMOKE_TEST_ONLY = False        # True: one model, one dataset, one replicate, both sweeps.
 SMOKE_TEST_MODEL = "Kumo"       # Choose one of MODEL_NAMES below.
 SMOKE_TEST_SIMULATION = 2          # 1 or 2. The smoke test checks all configured levels.
 RUN_VARIANCE_SWEEP = True
