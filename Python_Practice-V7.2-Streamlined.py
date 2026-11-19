@@ -23,14 +23,13 @@ from xgboost import XGBRegressor
 
 # Synthetic dataset and evaluation settings
 n_samples = 500                    # Observations in each fixed synthetic feature matrix.
-n_features = 10                    # Total predictors, including irrelevant ones (>= 6).
+n_features = 12                    # Total predictors, including irrelevant ones (>= 6).
 test_fraction = 0.25               # Fraction of observations held out for R² and SHAP.
 feature_mean = 0.0                 # Mean of continuous predictors before rho transformation.
 feature_std = 1.0                  # SD of continuous predictors before rho transformation.
 n_samples_test = 100               # Held-out observations explained with SHAP per fit.
 shap_budget = 32                   # Model evaluation budget per SHAP explanation.
 shap_background_size = None        # None uses shapiq's default background sample size.
-sim_1_form = "nonlinear"           # "linear" or "nonlinear"
 
 # Repeated experiments
 n_replicates = 10                  # Scores averaged for each model and parameter level.
@@ -40,54 +39,60 @@ rho_levels = [0.0, 0.2, 0.4, 0.6, 0.8]
 rho_noise_variance = 1.0           # Fixed response-error variance in rho sweeps.
 
 # SYNTHETIC DATASET FORMS
+# X[:, 0] = x1, X[:, 1] = x2, etc. These return the noise-free signal.
+# The experiment runner adds independent N(0, variance) target noise.
 
 sim_1_x1_coefficient = 2.0
-sim_1_x2_coefficient = 1.5
+sim_1_x2_coefficient = 1.0
+
+# SYNTHETIC DATASET FORMS
+
+# Simulation 1: Nonlinear additive model (4 relevant variables)
+# y = 2*sin(x1) + x2^2 + 1.5*x3 + cos(x4) + epsilon
 
 def synthetic_1_signal(X):
-    x1 = X[:, 0]
-    x2 = X[:, 1]
+    return (
+        2.0 * np.sin(X[:, 0])
+        + X[:, 1] ** 2
+        + 1.5 * X[:, 2]
+        + np.cos(X[:, 3])
+    )
 
-    if sim_1_form == "linear":
-        return (
-            sim_1_x1_coefficient * x1
-            + sim_1_x2_coefficient * x2
-        )
 
-    elif sim_1_form == "nonlinear":
-        return (
-            2.0 * np.sin(2.0 * x1)
-            + 1.5 * x2**2
-            + x1 * x2
-        )
-
-    else:
-        raise ValueError("Unknown simulation 1 form")
+# Simulation 2: Nonlinear model with multiple interactions
+# 8 relevant variables
+# y = sin(x1) + x2^2 + x3*x4 + 1{x5>0}
+#     + x6*x7 + cos(x8) + epsilon
 
 sim_2_indicator_cutoff = 0.0
 sim_2_indicator_effect = 1.0
 
 def synthetic_2_signal(X):
-    """Dataset 2: y = sin(x1)+x2²+x3+1{x4>0}+x5+x6+x5*x6+epsilon."""
-    indicator = (X[:, 3] > sim_2_indicator_cutoff).astype(float)
+    indicator = (X[:, 4] > sim_2_indicator_cutoff).astype(float)
+
     return (
         np.sin(X[:, 0])
         + X[:, 1] ** 2
-        + X[:, 2]
+        + X[:, 2] * X[:, 3]
         + sim_2_indicator_effect * indicator
-        + X[:, 4]
-        + X[:, 5]
-        + X[:, 4] * X[:, 5]
+        + X[:, 5] * X[:, 6]
+        + np.cos(X[:, 7])
     )
 
 # Zero-based true feature indices (for SHAP ranking accuracy).
-SIMULATION_1_TRUE_FEATURE_IDS = (0, 1)           # x1, x2
-SIMULATION_2_TRUE_FEATURE_IDS = (0, 1, 2, 3, 4, 5)  # x1 ... x6
+SIMULATION_1_TRUE_FEATURE_IDS = (0, 1, 2, 3)
+SIMULATION_2_TRUE_FEATURE_IDS = (0, 1, 2, 3, 4, 5, 6, 7)
 SIMULATION_2_BINARY_FEATURE_ID = 5               # x6 is Bernoulli(0.5), not Gaussian.
 
 # ICE feature selections (replicate 1, when detailed plots are enabled)
-SYNTHETIC_1_ICE_FEATURES = ("x1", "x2")
-SYNTHETIC_2_ICE_FEATURES = ("x1", "x2", "x3", "x4", "x5", "x6")
+SYNTHETIC_1_ICE_FEATURES = (
+    "x1", "x2", "x3", "x4"
+)
+
+SYNTHETIC_2_ICE_FEATURES = (
+    "x1", "x2", "x3", "x4",
+    "x5", "x6", "x7", "x8"
+)
 
 # Random seeds
 synthetic_1_seed = 42

@@ -24,7 +24,7 @@ from xgboost import XGBRegressor
 # Synthetic dataset and evaluation settings
 n_samples = 500                    # Observations in each fixed synthetic feature matrix.
 n_features = 10                    # Total predictors, including irrelevant ones (>= 6).
-test_fraction = 0.25               # Fraction of observations held out for R² and SHAP.
+test_fraction = 0.5                # Fraction of observations held out for R² and SHAP.
 feature_mean = 0.0                 # Mean of continuous predictors before rho transformation.
 feature_std = 1.0                  # SD of continuous predictors before rho transformation.
 n_samples_test = 100               # Held-out observations explained with SHAP per fit.
@@ -34,8 +34,8 @@ shap_background_size = None        # None uses shapiq's default background sampl
 # Repeated experiments
 n_replicates = 10                  # Scores averaged for each model and parameter level.
 noise_variance_levels = [0.25, 0.50, 1.00, 2.00, 4.00]
-rho = 0.9                          # Fixed predictor rho in noise-variance sweeps.
-rho_levels = [0.0, 0.5, 0.8, 0.9, 0.95]
+rho = 0.0                          # Fixed predictor rho in noise-variance sweeps.
+rho_levels = [0.0, 0.2, 0.4, 0.6, 0.8]
 rho_noise_variance = 1.0           # Fixed response-error variance in rho sweeps.
 
 # SYNTHETIC DATASET FORMS

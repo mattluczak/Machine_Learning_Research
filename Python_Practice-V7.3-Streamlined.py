@@ -23,7 +23,7 @@ from xgboost import XGBRegressor
 
 # Synthetic dataset and evaluation settings
 n_samples = 500                    # Observations in each fixed synthetic feature matrix.
-n_features = 10                    # Total predictors, including irrelevant ones (>= 6).
+n_features = 12                    # Total predictors, including irrelevant ones (>= 6).
 test_fraction = 0.25               # Fraction of observations held out for R² and SHAP.
 feature_mean = 0.0                 # Mean of continuous predictors before rho transformation.
 feature_std = 1.0                  # SD of continuous predictors before rho transformation.
@@ -39,22 +39,36 @@ rho_levels = [0.0, 0.2, 0.4, 0.6, 0.8]
 rho_noise_variance = 1.0           # Fixed response-error variance in rho sweeps.
 
 # SYNTHETIC DATASET FORMS
-error_distribution = "lognormal"   # "gaussian" or "lognormal"
-error_skew_sigma = 1.5             # Larger = more right-skewed
+# X[:, 0] = x1, X[:, 1] = x2, etc. These return the noise-free signal.
+# The experiment runner adds independent N(0, variance) target noise.
 
 sim_1_x1_coefficient = 2.0
 sim_1_x2_coefficient = 1.0
 
+# SYNTHETIC DATASET FORMS
+
+# Simulation 1: Expanded linear model (4 relevant variables)
+# y = 2*x1 + x2 + 0.75*x3 - 1.25*x4 + epsilon
+
 def synthetic_1_signal(X):
-    """Dataset 1: y = 2*x1 + x2 + epsilon."""
-    return sim_1_x1_coefficient * X[:, 0] + sim_1_x2_coefficient * X[:, 1]
+    return (
+        2.0 * X[:, 0]
+        + X[:, 1]
+        + 0.75 * X[:, 2]
+        - 1.25 * X[:, 3]
+    )
+
+
+# Simulation 2: Expanded nonlinear model (8 relevant variables)
+# y = sin(x1) + x2^2 + x3 + 1{x4>0} + x5 + x6
+#     + x5*x6 + 0.75*x7 + 0.8*cos(x8) + epsilon
 
 sim_2_indicator_cutoff = 0.0
 sim_2_indicator_effect = 1.0
 
 def synthetic_2_signal(X):
-    """Dataset 2: y = sin(x1)+x2²+x3+1{x4>0}+x5+x6+x5*x6+epsilon."""
     indicator = (X[:, 3] > sim_2_indicator_cutoff).astype(float)
+
     return (
         np.sin(X[:, 0])
         + X[:, 1] ** 2
@@ -63,16 +77,18 @@ def synthetic_2_signal(X):
         + X[:, 4]
         + X[:, 5]
         + X[:, 4] * X[:, 5]
+        + 0.75 * X[:, 6]
+        + 0.8 * np.cos(X[:, 7])
     )
 
 # Zero-based true feature indices (for SHAP ranking accuracy).
-SIMULATION_1_TRUE_FEATURE_IDS = (0, 1)           # x1, x2
-SIMULATION_2_TRUE_FEATURE_IDS = (0, 1, 2, 3, 4, 5)  # x1 ... x6
+SIMULATION_1_TRUE_FEATURE_IDS = (0, 1, 2, 3)
+SIMULATION_2_TRUE_FEATURE_IDS = (0, 1, 2, 3, 4, 5, 6, 7)
 SIMULATION_2_BINARY_FEATURE_ID = 5               # x6 is Bernoulli(0.5), not Gaussian.
 
 # ICE feature selections (replicate 1, when detailed plots are enabled)
-SYNTHETIC_1_ICE_FEATURES = ("x1", "x2")
-SYNTHETIC_2_ICE_FEATURES = ("x1", "x2", "x3", "x4", "x5", "x6")
+SYNTHETIC_1_ICE_FEATURES = ("x1", "x2", "x3", "x4")
+SYNTHETIC_2_ICE_FEATURES = ("x1", "x2", "x3", "x4", "x5", "x6", "x7", "x8")
 
 # Random seeds
 synthetic_1_seed = 42
@@ -576,26 +592,8 @@ def run_parameter_ranking_experiment(X_base, simulation_number, true_feature_ids
         )
         rng = np.random.default_rng(
             ranking_seed_base + 1000 * simulation_number + replicate_id
-        )       
-        
-        if error_distribution == "gaussian":
-            base_noise = rng.normal(
-                loc=0.0, scale=1.0, size=len(X_base)
-            )
-
-        elif error_distribution == "lognormal":
-            base_noise = rng.lognormal(
-                mean=0.0,
-                sigma=error_skew_sigma,
-                size=len(X_base)
-            )
-        else:
-            raise ValueError("Unknown error distribution")
-
-        base_noise = (
-            (base_noise - base_noise.mean())
-            / base_noise.std(ddof=0)
         )
+        base_noise = rng.normal(loc=0.0, scale=1.0, size=len(X_base))
 
         for level in levels:
             current_rho = rho if sweep_type == "noise_variance" else level

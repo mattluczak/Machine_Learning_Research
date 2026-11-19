@@ -30,7 +30,6 @@ feature_std = 1.0                  # SD of continuous predictors before rho tran
 n_samples_test = 100               # Held-out observations explained with SHAP per fit.
 shap_budget = 32                   # Model evaluation budget per SHAP explanation.
 shap_background_size = None        # None uses shapiq's default background sample size.
-feature_distribution = "mixed"     # "normal" or "mixed"
 
 # Repeated experiments
 n_replicates = 10                  # Scores averaged for each model and parameter level.
@@ -43,37 +42,45 @@ rho_noise_variance = 1.0           # Fixed response-error variance in rho sweeps
 # X[:, 0] = x1, X[:, 1] = x2, etc. These return the noise-free signal.
 # The experiment runner adds independent N(0, variance) target noise.
 
-sim_1_x1_coefficient = 2.0
-sim_1_x2_coefficient = 1.0
+# Simulation 1: Expanded linear model (6 relevant variables)
+# y = 2*x1 + x2 + 0.75*x3 - 1.25*x4 + 0.5*x5 + x6 + epsilon
 
 def synthetic_1_signal(X):
-    """Dataset 1: y = 2*x1 + x2 + epsilon."""
-    return sim_1_x1_coefficient * X[:, 0] + sim_1_x2_coefficient * X[:, 1]
+    return (
+        2.0 * X[:, 0]
+        + X[:, 1]
+        + 0.75 * X[:, 2]
+        - 1.25 * X[:, 3]
+        + 0.5 * X[:, 4]
+        + X[:, 5]
+    )
 
-sim_2_indicator_cutoff = 0.0
-sim_2_indicator_effect = 1.0
+
+# Simulation 2: Nonlinear model with interactions (6 relevant variables)
+# y = 2*x1 + x2 + x3*x4 + sin(x5) + x6^2 + epsilon
 
 def synthetic_2_signal(X):
-    """Dataset 2: y = sin(x1)+x2²+x3+1{x4>0}+x5+x6+x5*x6+epsilon."""
-    indicator = (X[:, 3] > sim_2_indicator_cutoff).astype(float)
     return (
-        np.sin(X[:, 0])
-        + X[:, 1] ** 2
-        + X[:, 2]
-        + sim_2_indicator_effect * indicator
-        + X[:, 4]
-        + X[:, 5]
-        + X[:, 4] * X[:, 5]
+        2.0 * X[:, 0]
+        + X[:, 1]
+        + X[:, 2] * X[:, 3]
+        + np.sin(X[:, 4])
+        + X[:, 5] ** 2
     )
 
 # Zero-based true feature indices (for SHAP ranking accuracy).
-SIMULATION_1_TRUE_FEATURE_IDS = (0, 1)           # x1, x2
-SIMULATION_2_TRUE_FEATURE_IDS = (0, 1, 2, 3, 4, 5)  # x1 ... x6
-SIMULATION_2_BINARY_FEATURE_ID = 5               # x6 is Bernoulli(0.5), not Gaussian.
+SIMULATION_1_TRUE_FEATURE_IDS = (0, 1, 2, 3, 4, 5)
+SIMULATION_2_TRUE_FEATURE_IDS = (0, 1, 2, 3, 4, 5)
+SIMULATION_2_BINARY_FEATURE_ID = 6               # x6 is Bernoulli(0.5), not Gaussian.
 
 # ICE feature selections (replicate 1, when detailed plots are enabled)
-SYNTHETIC_1_ICE_FEATURES = ("x1", "x2")
-SYNTHETIC_2_ICE_FEATURES = ("x1", "x2", "x3", "x4", "x5", "x6")
+SYNTHETIC_1_ICE_FEATURES = (
+    "x1", "x2", "x3", "x4", "x5", "x6"
+)
+
+SYNTHETIC_2_ICE_FEATURES = (
+    "x1", "x2", "x3", "x4", "x5", "x6"
+)
 
 # Random seeds
 synthetic_1_seed = 42
@@ -108,7 +115,7 @@ RUN_SMOKE_TEST_ONLY = False        # True: one model, one dataset, one replicate
 SMOKE_TEST_MODEL = "Kumo"       # Choose one of MODEL_NAMES below.
 SMOKE_TEST_SIMULATION = 2          # 1 or 2. The smoke test checks all configured levels.
 RUN_VARIANCE_SWEEP = True
-RUN_RHO_SWEEP = False
+RUN_RHO_SWEEP = True
 RUN_SYNTHETIC_1 = True
 RUN_SYNTHETIC_2 = True
 RUN_DETAILED_PLOTS = False         # True: SHAP bars/beeswarms, ICE, LOCO for replicate 1.
@@ -343,62 +350,20 @@ def build_simulation_signal(X, simulation_number):
         return synthetic_2_signal(X)
     raise ValueError("Unknown simulation number")
 
+
 def generate_synthetic_features(simulation_number):
-    seed = (
-        synthetic_1_seed if simulation_number == 1
-        else synthetic_2_seed
-    )
+    """Generate one X matrix per simulation and sweep, as in V6.
+
+    Replicates reuse X; training/test splits and target-error draws vary by
+    replicate. This preserves V6's comparison across parameter levels.
+    """
+    seed = synthetic_1_seed if simulation_number == 1 else synthetic_2_seed
     rng = np.random.default_rng(seed)
-
-    X = rng.normal(
-        loc=feature_mean,
-        scale=feature_std,
-        size=(n_samples, n_features)
-    )
-
-    if feature_distribution == "mixed":
-
-        # x1: right-skewed
-        X[:, 0] = rng.exponential(
-            scale=1.0, size=n_samples
-        )
-
-        # x2: heavy-tailed
-        X[:, 1] = rng.standard_t(
-            df=3, size=n_samples
-        )
-
-        # x3: bimodal
-        X[:, 2] = (
-            rng.choice([-2.0, 2.0], size=n_samples)
-            + rng.normal(0, 0.35, size=n_samples)
-        )
-
-        # x4: uniform
-        X[:, 3] = rng.uniform(
-            -2.0, 2.0, size=n_samples
-        )
-
-        # Standardize continuous features,
-        # preserving their non-Gaussian shapes
-        ids = get_continuous_feature_ids(
-            simulation_number
-        )
-
-        X[:, ids] = (
-            (X[:, ids] - X[:, ids].mean(axis=0))
-            / X[:, ids].std(axis=0, ddof=1)
-        ) * feature_std + feature_mean
-
-    elif feature_distribution != "normal":
-        raise ValueError("Unknown feature distribution")
-
-    # Preserve the binary x6 in Simulation 2
+    X = rng.normal(loc=feature_mean, scale=feature_std,
+                   size=(n_samples, n_features))
     if simulation_number == 2:
-        X[:, SIMULATION_2_BINARY_FEATURE_ID] = (
-            rng.integers(0, 2, size=n_samples)
-        )
-
+        X[:, SIMULATION_2_BINARY_FEATURE_ID] = rng.integers(
+            low=0, high=2, size=n_samples)
     return X
 
 
